@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-branches=$(git branch -r --contains HEAD)
-if echo "$branches" | grep -q 'origin/stable'; then
-  track=stable
-elif echo "$branches" | grep -q 'origin/testing'; then
-  track=testing
-elif echo "$branches" | grep -q 'origin/oldstable'; then
-  track=oldstable
+if [[ -n "${1-}" ]]; then
+  track="$1"
 else
-  echo "ERROR: HEAD is not on any known release branch (stable/testing/oldstable)" >&2
-  exit 1
+  branches=$(git branch -r --contains HEAD)
+  if echo "$branches" | grep -q 'origin/dhr60-stable'; then
+    track=stable
+  elif echo "$branches" | grep -q 'origin/dhr60-testing'; then
+    track=testing
+  elif echo "$branches" | grep -q 'origin/dhr60-oldstable'; then
+    track=oldstable
+  else
+    echo "ERROR: HEAD is not on any known release branch (stable/testing/oldstable)" >&2
+    exit 1
+  fi
 fi
 
 if [[ "$track" == "stable" ]]; then

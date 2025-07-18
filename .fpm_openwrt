@@ -15,6 +15,7 @@
 --depends kmod-tun
 --depends firewall4
 --depends kmod-nft-queue
+--depends kmod-nfnetlink-queue
 
 --before-remove release/config/openwrt.prerm
 
