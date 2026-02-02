@@ -244,7 +244,6 @@ func parseTuicLink(link string) (option.Outbound, error) {
 	options.UUID = linkURL.User.Username()
 	options.Password, _ = linkURL.User.Password()
 	options.ServerOptions.Server = linkURL.Hostname()
-	TLSOptions.ServerName = linkURL.Hostname()
 	options.ServerOptions.ServerPort = StringToType[uint16](linkURL.Port())
 	for key, values := range linkURL.Query() {
 		value := values[0]
@@ -287,6 +286,9 @@ func parseTuicLink(link string) (option.Outbound, error) {
 				TLSOptions.CertificatePinSHA256 = certSha256
 			}
 		}
+	}
+	if len(TLSOptions.ServerName) == 0 {
+		TLSOptions.ServerName = linkURL.Hostname()
 	}
 	if options.UDPOverStream {
 		options.UDPRelayMode = ""
@@ -500,7 +502,6 @@ func parseVLESSLink(link string) (option.Outbound, error) {
 	}
 	options.UUID = linkURL.User.Username()
 	options.Server = linkURL.Hostname()
-	TLSOptions.ServerName = linkURL.Hostname()
 	options.ServerPort = StringToType[uint16](linkURL.Port())
 	query, err := url.ParseQuery(linkURL.RawQuery)
 	if err != nil {
@@ -565,7 +566,9 @@ func parseVLESSLink(link string) (option.Outbound, error) {
 				TLSOptions.Insecure = true
 			}
 		case "serviceName", "sni", "peer":
-			TLSOptions.ServerName = value
+			if len(TLSOptions.ServerName) == 0 {
+				TLSOptions.ServerName = value
+			}
 		case "alpn":
 			TLSOptions.ALPN = parseLinkALPN(value)
 		case "pcs":
@@ -601,6 +604,9 @@ func parseVLESSLink(link string) (option.Outbound, error) {
 	if serverName := proxy["sni"]; serverName != "" {
 		TLSOptions.ServerName = serverName
 	}
+	if len(TLSOptions.ServerName) == 0 {
+		TLSOptions.ServerName = linkURL.Hostname()
+	}
 	outbound := option.Outbound{
 		Type: C.TypeVLESS,
 		Tag:  linkURL.Fragment,
@@ -628,7 +634,6 @@ func parseTrojanLink(link string) (option.Outbound, error) {
 		Reality: &option.OutboundRealityOptions{},
 	}
 	options.Server = linkURL.Hostname()
-	TLSOptions.ServerName = linkURL.Hostname()
 	options.ServerPort = StringToType[uint16](linkURL.Port())
 	options.Password = linkURL.User.Username()
 	proxy := map[string]string{}
@@ -643,7 +648,9 @@ func parseTrojanLink(link string) (option.Outbound, error) {
 				TLSOptions.Insecure = true
 			}
 		case "serviceName", "sni", "peer":
-			TLSOptions.ServerName = value
+			if len(TLSOptions.ServerName) == 0 {
+				TLSOptions.ServerName = value
+			}
 		case "alpn":
 			TLSOptions.ALPN = parseLinkALPN(value)
 		case "pcs":
@@ -685,6 +692,9 @@ func parseTrojanLink(link string) (option.Outbound, error) {
 			}
 		}
 	}
+	if len(TLSOptions.ServerName) == 0 {
+		TLSOptions.ServerName = linkURL.Hostname()
+	}
 	outbound := option.Outbound{
 		Type: C.TypeTrojan,
 		Tag:  linkURL.Fragment,
@@ -707,7 +717,6 @@ func parseHysteriaLink(link string) (option.Outbound, error) {
 		Reality: &option.OutboundRealityOptions{},
 	}
 	options.Server = linkURL.Hostname()
-	TLSOptions.ServerName = linkURL.Hostname()
 	options.ServerPort = StringToType[uint16](linkURL.Port())
 	for key, values := range linkURL.Query() {
 		value := values[0]
@@ -715,7 +724,9 @@ func parseHysteriaLink(link string) (option.Outbound, error) {
 		case "auth":
 			options.AuthString = value
 		case "peer", "sni":
-			TLSOptions.ServerName = value
+			if len(TLSOptions.ServerName) == 0 {
+				TLSOptions.ServerName = value
+			}
 		case "alpn":
 			TLSOptions.ALPN = parseLinkALPN(value)
 		case "pcs", "pinSHA256":
@@ -749,6 +760,9 @@ func parseHysteriaLink(link string) (option.Outbound, error) {
 			}
 		}
 	}
+	if len(TLSOptions.ServerName) == 0 {
+		TLSOptions.ServerName = linkURL.Hostname()
+	}
 	outbound := option.Outbound{
 		Type: C.TypeHysteria,
 		Tag:  linkURL.Fragment,
@@ -773,7 +787,6 @@ func parseHysteria2Link(link string) (option.Outbound, error) {
 	Obfs := &option.Hysteria2Obfs{}
 	options.ServerPort = uint16(443)
 	options.Server = linkURL.Hostname()
-	TLSOptions.ServerName = linkURL.Hostname()
 	if user := linkURL.User; user != nil {
 		options.Password = user.Username()
 		if password, hasPassword := user.Password(); hasPassword {
@@ -798,8 +811,6 @@ func parseHysteria2Link(link string) (option.Outbound, error) {
 			}
 		case "obfs-password":
 			Obfs.Password = value
-		case "sni":
-			TLSOptions.ServerName = value
 		case "disable_sni":
 			if value == "1" || value == "true" {
 				TLSOptions.DisableSNI = true
@@ -815,11 +826,18 @@ func parseHysteria2Link(link string) (option.Outbound, error) {
 			if certSha256 != "" {
 				TLSOptions.CertificatePinSHA256 = certSha256
 			}
+		case "peer", "sni":
+			if len(TLSOptions.ServerName) == 0 {
+				TLSOptions.ServerName = value
+			}
 		case "mport":
 			options.ServerPorts = clashPorts(value)
 		case "mportHopInt":
 			options.HopInterval = StringToType[badoption.Duration](value)
 		}
+	}
+	if len(TLSOptions.ServerName) == 0 {
+		TLSOptions.ServerName = linkURL.Hostname()
 	}
 	outbound := option.Outbound{
 		Type: C.TypeHysteria2,
@@ -846,7 +864,6 @@ func parseAnyTLSLink(link string) (option.Outbound, error) {
 		Reality: &option.OutboundRealityOptions{},
 	}
 	options.Server = linkURL.Hostname()
-	TLSOptions.ServerName = linkURL.Hostname()
 	options.ServerPort = StringToType[uint16](linkURL.Port())
 	options.Password = linkURL.User.Username()
 	proxy := map[string]string{}
@@ -877,6 +894,9 @@ func parseAnyTLSLink(link string) (option.Outbound, error) {
 				options.TCPFastOpen = true
 			}
 		}
+	}
+	if len(TLSOptions.ServerName) == 0 {
+		TLSOptions.ServerName = linkURL.Hostname()
 	}
 	outbound := option.Outbound{
 		Type: C.TypeAnyTLS,
