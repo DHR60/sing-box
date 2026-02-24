@@ -281,6 +281,11 @@ func parseTuicLink(link string) (option.Outbound, error) {
 			}
 		case "alpn":
 			TLSOptions.ALPN = parseLinkALPN(value)
+		case "pcs":
+			certSha256, _, _ := strings.Cut(value, ",")
+			if certSha256 != "" {
+				TLSOptions.CertificatePinSHA256 = certSha256
+			}
 		}
 	}
 	if options.UDPOverStream {
@@ -391,6 +396,11 @@ func parseVMessLink(link string) (option.Outbound, error) {
 			}
 		case "alpn":
 			TLSOptions.ALPN = parseLinkALPN(value)
+		case "pcs":
+			certSha256, _, _ := strings.Cut(value, ",")
+			if certSha256 != "" {
+				TLSOptions.CertificatePinSHA256 = certSha256
+			}
 		case "fp":
 			TLSOptions.UTLS.Enabled = true
 			TLSOptions.UTLS.Fingerprint = value
@@ -558,6 +568,11 @@ func parseVLESSLink(link string) (option.Outbound, error) {
 			TLSOptions.ServerName = value
 		case "alpn":
 			TLSOptions.ALPN = parseLinkALPN(value)
+		case "pcs":
+			certSha256, _, _ := strings.Cut(value, ",")
+			if certSha256 != "" {
+				TLSOptions.CertificatePinSHA256 = certSha256
+			}
 		case "fp":
 			TLSOptions.UTLS.Enabled = true
 			TLSOptions.UTLS.Fingerprint = value
@@ -631,6 +646,11 @@ func parseTrojanLink(link string) (option.Outbound, error) {
 			TLSOptions.ServerName = value
 		case "alpn":
 			TLSOptions.ALPN = parseLinkALPN(value)
+		case "pcs":
+			certSha256, _, _ := strings.Cut(value, ",")
+			if certSha256 != "" {
+				TLSOptions.CertificatePinSHA256 = certSha256
+			}
 		case "fp":
 			TLSOptions.UTLS.Enabled = true
 			TLSOptions.UTLS.Fingerprint = value
@@ -698,6 +718,11 @@ func parseHysteriaLink(link string) (option.Outbound, error) {
 			TLSOptions.ServerName = value
 		case "alpn":
 			TLSOptions.ALPN = parseLinkALPN(value)
+		case "pcs", "pinSHA256":
+			certSha256, _, _ := strings.Cut(value, ",")
+			if certSha256 != "" {
+				TLSOptions.CertificatePinSHA256 = certSha256
+			}
 		case "ca":
 			TLSOptions.CertificatePath = value
 		case "ca_str":
@@ -782,11 +807,14 @@ func parseHysteria2Link(link string) (option.Outbound, error) {
 			}
 		case "alpn":
 			TLSOptions.ALPN = parseLinkALPN(value)
-		case "pinSHA256":
-			TLSOptions.CertificatePinSHA256 = value
 		case "insecure", "allowInsecure", "allow_insecure", "skip-cert-verify":
 			if value == "1" || value == "true" {
 				TLSOptions.Insecure = true
+			}
+		case "pcs", "pinSHA256":
+			certSha256, _, _ := strings.Cut(value, ",")
+			if certSha256 != "" {
+				TLSOptions.CertificatePinSHA256 = certSha256
 			}
 		}
 	}
@@ -833,6 +861,11 @@ func parseAnyTLSLink(link string) (option.Outbound, error) {
 			TLSOptions.ServerName = value
 		case "alpn":
 			TLSOptions.ALPN = parseLinkALPN(value)
+		case "pcs", "pinSHA256":
+			certSha256, _, _ := strings.Cut(value, ",")
+			if certSha256 != "" {
+				TLSOptions.CertificatePinSHA256 = certSha256
+			}
 		case "fp":
 			TLSOptions.UTLS.Enabled = true
 			TLSOptions.UTLS.Fingerprint = value
