@@ -14,6 +14,7 @@ import (
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-tailscale"
 	E "github.com/sagernet/sing/common/exceptions"
+	M "github.com/sagernet/sing/common/metadata"
 	"github.com/sagernet/sing/service"
 )
 
@@ -68,12 +69,16 @@ func (p *CertificateProvider) GetCertificate(clientHello *tls.ClientHelloInfo) (
 	if clientHello.ServerName == "" {
 		return nil, E.New("missing SNI server name")
 	}
-	if !p.endpoint.started.Load() {
-		return nil, tailscale.ErrNotReady
-	}
 	ctx, cancel := context.WithTimeout(clientHello.Context(), time.Minute)
 	defer cancel()
-	pair, err := p.endpoint.certificates.Get(ctx, clientHello.ServerName, 0)
+	if err := p.endpoint.waitReady(ctx, M.Socksaddr{}, false); err != nil {
+		return nil, err
+	}
+	certificates := p.endpoint.certificates
+	if certificates == nil {
+		return nil, tailscale.ErrNotReady
+	}
+	pair, err := certificates.Get(ctx, clientHello.ServerName, 0)
 	if err != nil {
 		return nil, err
 	}
