@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/networkquality"
@@ -19,14 +20,17 @@ import (
 	"github.com/sagernet/sing-box/experimental/deprecated"
 	"github.com/sagernet/sing-box/experimental/locale"
 	"github.com/sagernet/sing-box/log"
+	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing-box/protocol/group"
 	"github.com/sagernet/sing-box/service/oomkiller"
 	"github.com/sagernet/sing/common"
 	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/sagernet/sing/common/json"
 	"github.com/sagernet/sing/common/memory"
 	N "github.com/sagernet/sing/common/network"
 	"github.com/sagernet/sing/common/observable"
 	"github.com/sagernet/sing/service"
+	"github.com/sagernet/sing/service/filemanager"
 
 	"github.com/gofrs/uuid/v5"
 	"google.golang.org/grpc"
@@ -756,6 +760,137 @@ func (s *StartedService) URLTest(ctx context.Context, request *URLTestRequest) (
 		}()
 	}
 	return &emptypb.Empty{}, nil
+}
+
+func (s *StartedService) URLTestConfig(ctx context.Context, request *URLTestConfigRequest) (*URLTestConfigResponse, error) {
+	selectedLocale := locale.FromContext(ctx)
+	testCtx, _ := locale.ContextWithLocale(s.ctx, selectedLocale.Locale)
+	testCtx = service.ExtendContext(testCtx)
+	testCtx, cancel := context.WithCancel(testCtx)
+	defer cancel()
+
+	options, err := parseTestOptions(testCtx, request.Config)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "parse test config: "+err.Error())
+	}
+	// A test instance must not bind inbounds, start auxiliary servers, or share
+	// mutable state with the running service:
+	//   - inbounds would bind the same ports, and a tun inbound would request a
+	//     second platform tun, which libbox cannot provide while the VPN is up;
+	//   - services such as api / resolved / ssmapi bind listeners or own global
+	//     names, and clash_api / v2ray_api bind their own listeners;
+	//   - observability is only connection tracking for the metrics API, which
+	//     the test instance does not serve.
+	// The cache file is not removed but replaced by a private one below, since
+	// the running service holds an exclusive lock on its own database.
+	options.Inbounds = nil
+	options.Services = nil
+	if options.Experimental != nil {
+		options.Experimental.ClashAPI = nil
+		options.Experimental.V2RayAPI = nil
+		options.Experimental.Observability = nil
+		cacheOptions := options.Experimental.CacheFile
+		if cacheOptions != nil && cacheOptions.Enabled {
+			testCacheOptions := *cacheOptions
+			testCacheOptions.Path, err = newTestCacheFile(testCtx)
+			if err != nil {
+				return nil, status.Error(codes.Internal, "create test cache file: "+err.Error())
+			}
+			defer filemanager.Remove(testCtx, testCacheOptions.Path)
+			options.Experimental.CacheFile = &testCacheOptions
+		}
+	}
+
+	platformInterface := service.FromContext[adapter.PlatformInterface](testCtx)
+	if platformInterface != nil {
+		if platformInterface.UsePlatformAutoDetectInterfaceControl() {
+			// While a VPN is running, sockets of this process are routed into
+			// the TUN unless they are protected, so the test connection must
+			// request protection even if the outbound binds an interface.
+			testCtx = dialer.ContextWithForceProtect(testCtx)
+		}
+		testCtx = service.ContextWith[adapter.PlatformInterface](testCtx, urlTestPlatformInterface{platformInterface})
+	}
+
+	instance, err := box.New(box.Options{
+		Context: testCtx,
+		Options: options,
+	})
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "create test instance: "+err.Error())
+	}
+	defer instance.Close()
+	err = instance.Start()
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, "start test instance: "+err.Error())
+	}
+
+	outboundManager := service.FromContext[adapter.OutboundManager](testCtx)
+	if outboundManager == nil {
+		return nil, status.Error(codes.InvalidArgument, "missing outbound manager in test config")
+	}
+	outbound := outboundManager.Default()
+	if outbound == nil {
+		return nil, status.Error(codes.InvalidArgument, "no default outbound in test config")
+	}
+
+	timeout := time.Duration(request.TimeoutMs) * time.Millisecond
+	if timeout <= 0 {
+		timeout = C.TCPTimeout
+	}
+	urlTestCtx, cancelURLTest := context.WithTimeout(testCtx, timeout)
+	defer cancelURLTest()
+
+	type urlTestResult struct {
+		latency uint16
+		err     error
+	}
+	resultCh := make(chan urlTestResult, 1)
+	go func() {
+		latency, testErr := urltest.URLTest(urlTestCtx, request.Link, outbound)
+		resultCh <- urlTestResult{latency: latency, err: testErr}
+	}()
+	select {
+	case <-urlTestCtx.Done():
+		return nil, status.Error(codes.DeadlineExceeded, "url test timeout")
+	case result := <-resultCh:
+		if result.err != nil {
+			return nil, status.Error(codes.Unavailable, result.err.Error())
+		}
+		return &URLTestConfigResponse{LatencyMs: int32(result.latency)}, nil
+	}
+}
+
+// newTestCacheFile reserves a private cache file for a temporary instance, so
+// that features requiring a cache file (rule-set and provider initial_path)
+// keep working without touching the exclusive database of the running service.
+func newTestCacheFile(ctx context.Context) (string, error) {
+	cacheFile, err := filemanager.CreateTemp(ctx, "sing-box-urltest-cache-*.db")
+	if err != nil {
+		return "", err
+	}
+	cacheFilePath := cacheFile.Name()
+	err = cacheFile.Close()
+	if err != nil {
+		filemanager.Remove(ctx, cacheFilePath)
+		return "", err
+	}
+	return cacheFilePath, nil
+}
+
+func parseTestOptions(ctx context.Context, content string) (option.Options, error) {
+	options, err := parseConfig(ctx, content)
+	if err == nil && len(options.Outbounds) > 0 {
+		return options, nil
+	}
+	outbound, outboundErr := json.UnmarshalExtendedContext[option.Outbound](ctx, []byte(content))
+	if outboundErr != nil {
+		if err != nil {
+			return option.Options{}, err
+		}
+		return option.Options{}, outboundErr
+	}
+	return option.Options{Outbounds: []option.Outbound{outbound}}, nil
 }
 
 func (s *StartedService) SelectOutbound(ctx context.Context, request *SelectOutboundRequest) (*emptypb.Empty, error) {

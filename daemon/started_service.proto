@@ -19,6 +19,7 @@ service StartedService {
   rpc SetClashMode(ClashMode) returns(google.protobuf.Empty) {}
 
   rpc URLTest(URLTestRequest) returns(google.protobuf.Empty) {}
+  rpc URLTestConfig(URLTestConfigRequest) returns(URLTestConfigResponse) {}
   rpc SelectOutbound(SelectOutboundRequest) returns (google.protobuf.Empty) {}
   rpc SetGroupExpand(SetGroupExpandRequest) returns (google.protobuf.Empty) {}
 
@@ -1189,4 +1190,14 @@ message EBPFUDPReceiveDiagnostics {
   int64 batchSize = 12;
   uint64 maxBatch = 13;
   uint64 partialBatches = 14;
+}
+
+message URLTestConfigRequest {
+  string config = 1;
+  string link = 2;
+  int32 timeoutMs = 3;
+}
+
+message URLTestConfigResponse {
+  int32 latencyMs = 1;
 }

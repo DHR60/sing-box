@@ -608,6 +608,20 @@ func (c *CommandClient) URLTest(outboundTag string) error {
 	return nil
 }
 
+func (c *CommandClient) URLTestConfig(configJSON string, link string, timeoutMs int32) (int32, error) {
+	response, err := callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (*daemon.URLTestConfigResponse, error) {
+		return client.URLTestConfig(ctx, &daemon.URLTestConfigRequest{
+			Config:    configJSON,
+			Link:      link,
+			TimeoutMs: timeoutMs,
+		})
+	})
+	if err != nil {
+		return -1, E.Cause(err, "url test config")
+	}
+	return response.LatencyMs, nil
+}
+
 func (c *CommandClient) SetClashMode(newMode string) error {
 	_, err := callWithResult(c, func(ctx context.Context, client daemon.StartedServiceClient) (*emptypb.Empty, error) {
 		return client.SetClashMode(ctx, &daemon.ClashMode{
