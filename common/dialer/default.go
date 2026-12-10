@@ -115,6 +115,7 @@ func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDial
 
 	if networkManager != nil {
 		defaultOptions := networkManager.DefaultOptions()
+		platformProtectApplied := false
 		if networkManager.AutoDetectInterface() && !disableDefaultBind && options.NetNs == "" {
 			if platformInterface != nil && platformInterface.UsePlatformNetworkInterfaces() {
 				networkStrategy = (*C.NetworkStrategy)(options.NetworkStrategy)
@@ -136,16 +137,23 @@ func NewDefault(ctx context.Context, options option.DialerOptions) (*DefaultDial
 				bindFunc := networkManager.ProtectFunc()
 				dialer.Control = control.Append(dialer.Control, bindFunc)
 				listenConfig.Control = control.Append(listenConfig.Control, bindFunc)
+				platformProtectApplied = bindFunc != nil
 			} else {
 				bindFunc := networkManager.AutoDetectInterfaceFunc()
 				dialer.Control = control.Append(dialer.Control, bindFunc)
 				autoDetectBindFunc = bindFunc
+				platformProtectApplied = platformInterface != nil && platformInterface.UsePlatformAutoDetectInterfaceControl()
 			}
 		} else if defaultOptions.BindInterface != "" && !disableDefaultBind && options.NetNs == "" {
 			bindFunc := control.BindToInterface(networkManager.InterfaceFinder(), defaultOptions.BindInterface, -1)
 			dialer.Control = control.Append(dialer.Control, bindFunc)
 			listenConfig.Control = control.Append(listenConfig.Control, bindFunc)
 			bindInterface = defaultOptions.BindInterface
+		}
+		if forceProtectFromContext(ctx) && !platformProtectApplied {
+			protectFunc := networkManager.ProtectFunc()
+			dialer.Control = control.Append(dialer.Control, protectFunc)
+			listenConfig.Control = control.Append(listenConfig.Control, protectFunc)
 		}
 		if options.RoutingMark == 0 && defaultOptions.RoutingMark != 0 {
 			dialer.Control = control.Append(dialer.Control, setMarkWrapper(networkManager, defaultOptions.RoutingMark, true))
